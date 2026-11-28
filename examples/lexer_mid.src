@@ -1,0 +1,10 @@
+catalog {
+  category CS;
+  category AI under CS;
+  book B01 {
+    title: "인공지능 입문";
+    author: "김민서";
+    published: 2024-02-29;
+    category: AI;
+  }
+}
