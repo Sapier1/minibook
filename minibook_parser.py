@@ -10,18 +10,11 @@ from typing import Union
 from minibook_lexer import LexError, NEWLINE, Token, lex
 
 
-# 1. Error Definition
-
 class ParseError(ValueError):
     def __init__(self, filename: str, line: int, column: int, code: str, message: str):
-        self.filename = filename
-        self.line = line
-        self.column = column
-        self.code = code
+        self.filename, self.line, self.column, self.code = filename, line, column, code
         super().__init__(f"{filename}:{line}:{column}: error[{code}]: {message}")
 
-
-# 2. AST (Abstract Syntax Tree) Nodes
 
 @dataclass(frozen=True)
 class CategoryNode:
@@ -55,13 +48,11 @@ class CatalogNode:
     column: int = 0
 
 
-# 3. Symbol Table
-
 @dataclass(frozen=True)
 class Symbol:
     name: str
-    kind: str               # "catalog" | "category" | "book"
-    node: DeclNode          # 대응하는 AST 노드 참조
+    kind: str  # "catalog" | "category" | "book"
+    node: DeclNode
     line: int
     column: int
     scope: str | None = None
@@ -72,25 +63,18 @@ class SymbolTable:
     symbols: dict[str, Symbol] = field(default_factory=dict)
 
     def define(self, symbol: Symbol, filename: str) -> None:
-        """심볼을 등록하고, 동일 이름의 중복 선언이 있으면 즉시 에러를 발생시킵니다."""
         if symbol.name in self.symbols:
             prev = self.symbols[symbol.name]
             raise ParseError(
-                filename,
-                symbol.line,
-                symbol.column,
-                "SYM001",
+                filename, symbol.line, symbol.column, "SYM001",
                 f"duplicate {symbol.kind} identifier {symbol.name!r} "
                 f"(previously declared as {prev.kind} at {prev.line}:{prev.column})",
             )
         self.symbols[symbol.name] = symbol
 
     def lookup(self, name: str) -> Symbol | None:
-        """식별자 이름으로 심볼 정보를 조회합니다 (Semantic Analysis 단계에서 활용)."""
         return self.symbols.get(name)
 
-
-# 4. Recursive Descent Parser
 
 class Parser:
     def __init__(self, tokens: list[Token], filename: str = "<input>"):
@@ -98,14 +82,6 @@ class Parser:
         self.filename = filename
         self.pos = 0
         self.symtab = SymbolTable()
-
-    # --- Token Navigation Helpers ---
-
-    def _eof_position(self) -> tuple[int, int]:
-        if not self.tokens:
-            return (1, 1)
-        last = self.tokens[-1]
-        return (last.line, last.column + len(last.text))
 
     def _peek(self, offset: int = 0) -> Token | None:
         idx = self.pos + offset
@@ -122,38 +98,40 @@ class Parser:
         tok = self._peek()
         expected = description or f"{kind!r}"
         if tok is None:
-            line, col = self._eof_position()
+            last = self.tokens[-1] if self.tokens else None
+            line, col = (last.line, last.column + len(last.text)) if last else (1, 1)
             raise ParseError(self.filename, line, col, "PAR002", f"expected {expected}, got end of input")
         if tok.kind != kind:
-            raise ParseError(
-                self.filename,
-                tok.line,
-                tok.column,
-                "PAR001",
-                f"expected {expected}, got {tok.kind!r} ({tok.text!r})",
-            )
+            raise ParseError(self.filename, tok.line, tok.column, "PAR001",
+                             f"expected {expected}, got {tok.kind!r} ({tok.text!r})")
         self.pos += 1
         return tok
 
-    @staticmethod
-    def _unquote(string_token: Token) -> str:
-        return string_token.text[1:-1]
+    def _parse_prop(self, value_kind: str, description: str) -> Token:
+        self.pos += 1  # 속성 키워드 소비
+        self._expect(":", "':'")
+        val = self._expect(value_kind, description)
+        self._expect(";", "';'")
+        return val
 
-    # --- Grammar Rules ---
+    def _parse_header_under(self, name_tok: Token, current: str | None, label: str) -> str | None:
+        if self._match("under") is None:
+            return current
+        if current is not None:
+            raise ParseError(
+                self.filename, name_tok.line, name_tok.column, "PAR003",
+                f"duplicate 'under' specification for {name_tok.text!r} (already inside {current!r})",
+            )
+        return self._expect("ID", label).text
+
+    def _register(self, name_tok: Token, kind: str, node: DeclNode, scope: str | None) -> None:
+        self.symtab.define(Symbol(name_tok.text, kind, node, name_tok.line, name_tok.column, scope), self.filename)
 
     def parse(self) -> tuple[CatalogNode, SymbolTable]:
-        """전체 토큰 스트림을 파싱하여 루트 AST와 채워진 SymbolTable을 반환합니다."""
         catalog = self._parse_catalog()
-
-        extra = self._peek()
-        if extra is not None:
-            raise ParseError(
-                self.filename,
-                extra.line,
-                extra.column,
-                "PAR001",
-                f"unexpected trailing token {extra.text!r} after catalog block",
-            )
+        if (extra := self._peek()) is not None:
+            raise ParseError(self.filename, extra.line, extra.column, "PAR001",
+                             f"unexpected trailing token {extra.text!r} after catalog block")
         return catalog, self.symtab
 
     def _parse_catalog(self) -> CatalogNode:
@@ -161,23 +139,8 @@ class Parser:
         name_tok = self._expect("ID", "catalog identifier")
         self._expect("{", "'{'")
 
-        node = CatalogNode(
-            name=name_tok.text,
-            line=kw.line,
-            column=kw.column,
-        )
-        # 내부 선언을 파싱하기 전에 루트 catalog 심볼을 먼저 등록
-        self.symtab.define(
-            Symbol(
-                name=node.name,
-                kind="catalog",
-                node=node,
-                line=name_tok.line,
-                column=name_tok.column,
-                scope=None,
-            ),
-            self.filename,
-        )
+        node = CatalogNode(name=name_tok.text, line=kw.line, column=kw.column)
+        self._register(name_tok, "catalog", node, scope=None)
 
         while (tok := self._peek()) is not None and tok.kind != "}":
             if tok.kind == "category":
@@ -185,13 +148,8 @@ class Parser:
             elif tok.kind == "book":
                 node.declarations.append(self._parse_book(scope=name_tok.text))
             else:
-                raise ParseError(
-                    self.filename,
-                    tok.line,
-                    tok.column,
-                    "PAR001",
-                    f"expected 'category' or 'book' inside catalog, got {tok.text!r}",
-                )
+                raise ParseError(self.filename, tok.line, tok.column, "PAR001",
+                                 f"expected 'category' or 'book' inside catalog, got {tok.text!r}")
 
         self._expect("}", "'}'")
         return node
@@ -199,19 +157,7 @@ class Parser:
     def _parse_category(self, scope: str, enclosing_category: str | None = None) -> CategoryNode:
         kw = self._expect("category", "'category'")
         name_tok = self._expect("ID", "category identifier")
-
-        parent: str | None = enclosing_category
-        if self._match("under") is not None:
-            if parent is not None:
-                raise ParseError(
-                    self.filename,
-                    name_tok.line,
-                    name_tok.column,
-                    "PAR003",
-                    f"duplicate 'under' specification for category {name_tok.text!r} (already nested inside {parent!r})",
-                )
-            parent = self._expect("ID", "parent category identifier").text
-
+        parent = self._parse_header_under(name_tok, enclosing_category, "parent category identifier")
         self._expect("{", "'{'")
 
         title: str | None = None
@@ -221,69 +167,28 @@ class Parser:
             if tok.kind == "title":
                 if title is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'title' property")
-                self.pos += 1
-                self._expect(":", "':'")
-                title = self._unquote(self._expect("STRING", "string literal"))
-                self._expect(";", "';'")
+                title = self._parse_prop("STRING", "string literal").text[1:-1]
             elif tok.kind == "under":
                 if parent is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'under' specification")
-                self.pos += 1
-                self._expect(":", "':'")
-                parent = self._expect("ID", "parent category identifier").text
-                self._expect(";", "';'")
+                parent = self._parse_prop("ID", "parent category identifier").text
             elif tok.kind == "category":
                 declarations.append(self._parse_category(scope=name_tok.text, enclosing_category=name_tok.text))
             elif tok.kind == "book":
                 declarations.append(self._parse_book(scope=name_tok.text, enclosing_category=name_tok.text))
             else:
-                raise ParseError(
-                    self.filename,
-                    tok.line,
-                    tok.column,
-                    "PAR001",
-                    f"unexpected token {tok.text!r} in category {name_tok.text!r}",
-                )
+                raise ParseError(self.filename, tok.line, tok.column, "PAR001",
+                                 f"unexpected token {tok.text!r} in category {name_tok.text!r}")
 
         self._expect("}", "'}'")
-
-        node = CategoryNode(
-            name=name_tok.text,
-            parent=parent,
-            title=title,
-            declarations=declarations,
-            line=kw.line,
-            column=kw.column,
-        )
-        self.symtab.define(
-            Symbol(
-                name=node.name,
-                kind="category",
-                node=node,
-                line=name_tok.line,
-                column=name_tok.column,
-                scope=scope,
-            ),
-            self.filename,
-        )
+        node = CategoryNode(name_tok.text, parent, title, declarations, kw.line, kw.column)
+        self._register(name_tok, "category", node, scope)
         return node
 
     def _parse_book(self, scope: str, enclosing_category: str | None = None) -> BookNode:
         kw = self._expect("book", "'book'")
         name_tok = self._expect("ID", "book identifier")
-
-        category: str | None = enclosing_category
-        if self._match("under") is not None:
-            if category is not None:
-                raise ParseError(
-                    self.filename,
-                    name_tok.line,
-                    name_tok.column,
-                    "PAR003",
-                    f"duplicate 'under' specification for book {name_tok.text!r} (already nested inside {category!r})",
-                )
-            category = self._expect("ID", "category identifier").text
-
+        category = self._parse_header_under(name_tok, enclosing_category, "category identifier")
         self._expect("{", "'{'")
 
         title: str | None = None
@@ -294,68 +199,30 @@ class Parser:
             if tok.kind == "title":
                 if title is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'title' property")
-                self.pos += 1
-                self._expect(":", "':'")
-                title = self._unquote(self._expect("STRING", "string literal"))
-                self._expect(";", "';'")
+                title = self._parse_prop("STRING", "string literal").text[1:-1]
             elif tok.kind == "author":
-                self.pos += 1
-                self._expect(":", "':'")
-                authors.append(self._unquote(self._expect("STRING", "string literal")))
-                self._expect(";", "';'")
+                authors.append(self._parse_prop("STRING", "string literal").text[1:-1])
             elif tok.kind == "published":
                 if published is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'published' property")
-                self.pos += 1
-                self._expect(":", "':'")
-                published = self._expect("DATE", "date (YYYY-MM-DD)").text
-                self._expect(";", "';'")
+                published = self._parse_prop("DATE", "date (YYYY-MM-DD)").text
             elif tok.kind == "under":
                 if category is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'under' specification")
-                self.pos += 1
-                self._expect(":", "':'")
-                category = self._expect("ID", "category identifier").text
-                self._expect(";", "';'")
+                category = self._parse_prop("ID", "category identifier").text
             else:
-                raise ParseError(
-                    self.filename,
-                    tok.line,
-                    tok.column,
-                    "PAR001",
-                    f"unexpected property {tok.text!r} in book {name_tok.text!r}",
-                )
+                raise ParseError(self.filename, tok.line, tok.column, "PAR001",
+                                 f"unexpected property {tok.text!r} in book {name_tok.text!r}")
 
         self._expect("}", "'}'")
-
-        node = BookNode(
-            name=name_tok.text,
-            category=category,
-            title=title,
-            authors=authors,
-            published=published,
-            line=kw.line,
-            column=kw.column,
-        )
-        self.symtab.define(
-            Symbol(
-                name=node.name,
-                kind="book",
-                node=node,
-                line=name_tok.line,
-                column=name_tok.column,
-                scope=scope,
-            ),
-            self.filename,
-        )
+        node = BookNode(name_tok.text, category, title, authors, published, kw.line, kw.column)
+        self._register(name_tok, "book", node, scope)
         return node
 
 
 def parse(source: str, filename: str = "<input>") -> tuple[CatalogNode, SymbolTable]:
-    tokens = lex(source, filename)
-    return Parser(tokens, filename).parse()
+    return Parser(lex(source, filename), filename).parse()
 
-# 5. CLI Entrypoint
 
 def main() -> int:
     cli = argparse.ArgumentParser(description="Parse a MiniBook file into AST and Symbol Table.")
@@ -370,7 +237,6 @@ def main() -> int:
             for tok in lex(source, str(path)):
                 print(json.dumps(tok._asdict(), ensure_ascii=False))
             return 0
-
         ast, symtab = parse(source, str(path))
     except UnicodeDecodeError as error:
         prefix = error.object[:error.start].decode("utf-8-sig")
@@ -387,12 +253,7 @@ def main() -> int:
     output = {
         "ast": asdict(ast),
         "symbol_table": {
-            name: {
-                "kind": sym.kind,
-                "line": sym.line,
-                "column": sym.column,
-                "scope": sym.scope,
-            }
+            name: {"kind": sym.kind, "line": sym.line, "column": sym.column, "scope": sym.scope}
             for name, sym in symtab.symbols.items()
         },
     }
