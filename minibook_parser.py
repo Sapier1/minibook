@@ -42,7 +42,7 @@ DeclNode = Union["CatalogNode", CategoryNode, BookNode]
 
 @dataclass(frozen=True)
 class CatalogNode:
-    name: str
+    name: str | None = None
     declarations: list[CategoryNode | BookNode] = field(default_factory=list)
     line: int = 0
     column: int = 0
@@ -108,7 +108,7 @@ class Parser:
         return tok
 
     def _parse_prop(self, value_kind: str, description: str) -> Token:
-        self.pos += 1  # 속성 키워드 소비
+        self.pos += 1
         self._expect(":", "':'")
         val = self._expect(value_kind, description)
         self._expect(";", "';'")
@@ -136,17 +136,19 @@ class Parser:
 
     def _parse_catalog(self) -> CatalogNode:
         kw = self._expect("catalog", "'catalog'")
-        name_tok = self._expect("ID", "catalog identifier")
+        name_tok = self._match("ID")
         self._expect("{", "'{'")
 
-        node = CatalogNode(name=name_tok.text, line=kw.line, column=kw.column)
-        self._register(name_tok, "catalog", node, scope=None)
+        catalog_name = name_tok.text if name_tok is not None else None
+        node = CatalogNode(name=catalog_name, line=kw.line, column=kw.column)
+        if name_tok is not None:
+            self._register(name_tok, "catalog", node, scope=None)
 
         while (tok := self._peek()) is not None and tok.kind != "}":
             if tok.kind == "category":
-                node.declarations.append(self._parse_category(scope=name_tok.text))
+                node.declarations.append(self._parse_category(scope=catalog_name))
             elif tok.kind == "book":
-                node.declarations.append(self._parse_book(scope=name_tok.text))
+                node.declarations.append(self._parse_book(scope=catalog_name))
             else:
                 raise ParseError(self.filename, tok.line, tok.column, "PAR001",
                                  f"expected 'category' or 'book' inside catalog, got {tok.text!r}")
@@ -154,38 +156,40 @@ class Parser:
         self._expect("}", "'}'")
         return node
 
-    def _parse_category(self, scope: str, enclosing_category: str | None = None) -> CategoryNode:
+    def _parse_category(self, scope: str | None, enclosing_category: str | None = None) -> CategoryNode:
         kw = self._expect("category", "'category'")
         name_tok = self._expect("ID", "category identifier")
         parent = self._parse_header_under(name_tok, enclosing_category, "parent category identifier")
-        self._expect("{", "'{'")
 
         title: str | None = None
         declarations: list[CategoryNode | BookNode] = []
 
-        while (tok := self._peek()) is not None and tok.kind != "}":
-            if tok.kind == "title":
-                if title is not None:
-                    raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'title' property")
-                title = self._parse_prop("STRING", "string literal").text[1:-1]
-            elif tok.kind == "under":
-                if parent is not None:
-                    raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'under' specification")
-                parent = self._parse_prop("ID", "parent category identifier").text
-            elif tok.kind == "category":
-                declarations.append(self._parse_category(scope=name_tok.text, enclosing_category=name_tok.text))
-            elif tok.kind == "book":
-                declarations.append(self._parse_book(scope=name_tok.text, enclosing_category=name_tok.text))
-            else:
-                raise ParseError(self.filename, tok.line, tok.column, "PAR001",
-                                 f"unexpected token {tok.text!r} in category {name_tok.text!r}")
+        # 'category CS;' 또는 'category AI under CS;' 처럼 본문 없이 세미콜론으로 끝나는 경우 지원
+        if self._match(";") is None:
+            self._expect("{", "'{' or ';'")
+            while (tok := self._peek()) is not None and tok.kind != "}":
+                if tok.kind == "title":
+                    if title is not None:
+                        raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'title' property")
+                    title = self._parse_prop("STRING", "string literal").text[1:-1]
+                elif tok.kind == "under":
+                    if parent is not None:
+                        raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'under' specification")
+                    parent = self._parse_prop("ID", "parent category identifier").text
+                elif tok.kind == "category":
+                    declarations.append(self._parse_category(scope=name_tok.text, enclosing_category=name_tok.text))
+                elif tok.kind == "book":
+                    declarations.append(self._parse_book(scope=name_tok.text, enclosing_category=name_tok.text))
+                else:
+                    raise ParseError(self.filename, tok.line, tok.column, "PAR001",
+                                     f"unexpected token {tok.text!r} in category {name_tok.text!r}")
+            self._expect("}", "'}'")
 
-        self._expect("}", "'}'")
         node = CategoryNode(name_tok.text, parent, title, declarations, kw.line, kw.column)
         self._register(name_tok, "category", node, scope)
         return node
 
-    def _parse_book(self, scope: str, enclosing_category: str | None = None) -> BookNode:
+    def _parse_book(self, scope: str | None, enclosing_category: str | None = None) -> BookNode:
         kw = self._expect("book", "'book'")
         name_tok = self._expect("ID", "book identifier")
         category = self._parse_header_under(name_tok, enclosing_category, "category identifier")
@@ -206,9 +210,10 @@ class Parser:
                 if published is not None:
                     raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'published' property")
                 published = self._parse_prop("DATE", "date (YYYY-MM-DD)").text
-            elif tok.kind == "under":
+            elif tok.kind in ("category", "under"):
                 if category is not None:
-                    raise ParseError(self.filename, tok.line, tok.column, "PAR003", "duplicate 'under' specification")
+                    raise ParseError(self.filename, tok.line, tok.column, "PAR003",
+                                     f"duplicate {tok.kind!r} specification")
                 category = self._parse_prop("ID", "category identifier").text
             else:
                 raise ParseError(self.filename, tok.line, tok.column, "PAR001",
@@ -232,7 +237,8 @@ def main() -> int:
     path: Path = args.source
 
     try:
-        source = path.read_bytes().decode("utf-8")
+        raw = sys.stdin.buffer.read() if str(path) == "-" else path.read_bytes()
+        source = raw.decode("utf-8")
         if args.phase == "lex":
             for tok in lex(source, str(path)):
                 print(json.dumps(tok._asdict(), ensure_ascii=False))
