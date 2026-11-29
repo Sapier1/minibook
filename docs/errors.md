@@ -20,9 +20,9 @@ Dates are checked for format only, so `2025-02-29` is still recognized as a DATE
 
 | Code | Trigger | Reported Position |
 | --- | --- | --- |
-| PAR001 | An unexpected token appears where a specific keyword, identifier, literal, or punctuation mark (`{`, `}`, `:`, `;`) is required, or extra tokens remain after the root `catalog` block | The unexpected token |
-| PAR002 | The input ends before a required token (such as a closing `}` or `;`) is found | Immediately after the last token in the input |
-| PAR003 | A `title` or `published` property is specified more than once in the same block, or `under` is specified multiple times (e.g., via both block nesting and an `under` clause/property) | The duplicate keyword token (or the declaration identifier when conflicting with nesting) |
-| SYM001 | An identifier (`catalog`, `category`, or `book` name) is declared more than once in the symbol table | The duplicate identifier token |
+| PAR001 | An unexpected token appears where a valid lookahead token in the current SLR(1) parser state is required, or extra tokens remain after the root `catalog` block | The unexpected token |
+| PAR002 | The input ends before a complete `catalog` block can be reduced (such as a missing closing `}` or `;`) | Immediately after the last token in the input |
 
-A MiniBook source file must consist of a single top-level `catalog` block containing zero or more `category` and `book` declarations. `category` blocks may nest child `category` and `book` declarations directly, or associate with a parent category using `under <ID>` in the header or `under: <ID>;` inside the body, but not both. Within a `book` block, `author` may appear multiple times, whereas `title`, `published`, and `under` may each appear at most once.
+A MiniBook source file must consist of a single top-level `catalog` block (`catalog { ... }` or `catalog <ID> { ... }`) containing zero or more `category` and `book` declarations. Each `category` declaration is a single semicolon-terminated statement (`category <ID>;` or `category <ID> under <ID>;`) without a nested block. A `book` declaration (`book <ID> { ... }` or `book <ID> under <ID> { ... }`) contains zero or more `title`, `author`, `published`, `category`, or `under` properties terminated by `;`. Property multiplicity, required properties, and duplicate identifier declarations are checked during semantic analysis rather than parsing.
+
+child `category` and `book` declarations directly, or associate with a parent category using `under <ID>` in the header or `under: <ID>;` inside the body, but not both. Within a `book` block, `author` may appear multiple times, whereas `title`, `published`, and `under` may each appear at most once.
