@@ -16,7 +16,7 @@ Strings must stay on one line and be enclosed in double quotes. A double quote c
 
 Dates are checked for format only, so `2025-02-29` is still recognized as a DATE token. Identifiers start with an ASCII letter or underscore, followed by zero or more ASCII letters, digits, or underscores.
 
-# MiniBook Syntax and Symbol Errors
+# MiniBook Syntax Errors
 
 | Code | Trigger | Reported Position |
 | --- | --- | --- |
