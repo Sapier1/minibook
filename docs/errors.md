@@ -25,19 +25,13 @@ Dates are checked for format only, so `2025-02-29` is still recognized as a DATE
 
 A MiniBook source file must consist of a single top-level `catalog` block (`catalog { ... }` or `catalog <ID> { ... }`) containing zero or more `category` and `book` declarations. Each `category` declaration is a single semicolon-terminated statement (`category <ID>;` or `category <ID> under <ID>;`) without a nested block. A `book` declaration (`book <ID> { ... }` or `book <ID> under <ID> { ... }`) contains zero or more `title`, `author`, `published`, `category`, or `under` properties terminated by `;`. Property multiplicity, required properties, and duplicate identifier declarations are checked during semantic analysis rather than parsing.
 
-# MiniBook Semantic Errors
+## MiniBook Semantic Errors
 
 | Code | Trigger | Reported Position |
 | --- | --- | --- |
-| SEM001 | An identifier (`catalog`, `category`, or `book` name) is declared more than once in the symbol table | The duplicate identifier token |
-| SEM002 | A `category` `under` clause or a `book` parent specification (`under` / `category:`) references an undeclared identifier | The `category` or `book` keyword token |
-| SEM003 | A `category` `under` clause or a `book` parent specification (`under` / `category:`) references a `book` or `catalog` instead of a `category` | The `category` or `book` keyword token |
-| SEM004 | Category `under` relationships form a cycle (e.g., `category A under B; category B under A;`) | The `category` keyword token |
-| SEM005 | A `book` specifies `title`, `published`, or a parent category (`under`, `category:`, or `under:`) more than once | The duplicate property keyword token |
-| SEM006 | A `book` declaration omits the required `title` property | The `book` keyword token |
-| SEM007 | A `published` property contains a `YYYY-MM-DD` literal that is not a valid calendar date (e.g., `2025-02-29`) | The date literal token |
+| SEM001 | A `category` `under` clause or a `book` parent specification (`under` / `category:`) references an undeclared identifier | The `category` or `book` keyword token |
+| SEM002 | Category `under` relationships form a cycle (e.g., `category A under B; category B under A;`) | The `category` keyword token |
+| SEM003 | A `book` declaration omits the required `title` property | The `book` keyword token |
+| SEM004 | A `published` property contains a `YYYY-MM-DD` literal that is not a valid calendar date (e.g., `2025-02-29`) | The date literal token |
 
-All declared `catalog` (when named), `category`, and `book` identifiers share a single symbol table and must be unique. Every parent reference in a `category` (`under <ID>`) or `book` (`under <ID>`, `category: <ID>;`, or `under: <ID>;`) must resolve to a declared `category` symbol, and category parent chains must be acyclic. Within a `book` block, `title` is required once, `published` and parent category specifications may each appear at most once, `author` may appear zero or more times, and any `published` value must be a valid calendar date.
-
-
-child `category` and `book` declarations directly, or associate with a parent category using `under <ID>` in the header or `under: <ID>;` inside the body, but not both. Within a `book` block, `author` may appear multiple times, whereas `title`, `published`, and `under` may each appear at most once.
+Every parent reference in a `category` (`under <ID>`) or `book` (`under <ID>`, `category: <ID>;`, or `under: <ID>;`) must resolve to a declared identifier in the symbol table, and category parent chains must be acyclic. Within a `book` block, `title` is required, `author` may appear zero or more times, and any `published` value must be a valid calendar date.
