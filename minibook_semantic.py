@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import argparse
-import json
-import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
 
-from minibook_lexer import LexError, NEWLINE, lex
-from minibook_parser import ParseError, parse
+from minibook_parser import parse
 
 class SemanticError(ValueError):
     """Semantic error raised when context-sensitive rules are violated."""
@@ -165,51 +160,3 @@ def analyze_parse_tree(parse_tree: dict, filename: str = "<input>") -> tuple[Cat
 def analyze(source: str, filename: str = "<input>") -> tuple[CatalogNode, SymbolTable]:
     """Lex, parse, and semantically analyze MiniBook source text."""
     return analyze_parse_tree(parse(source, filename), filename)
-
-# 3. CLI Entrypoint
-
-def main() -> int:
-    """Run the MiniBook compiler pipeline up to the requested phase."""
-    cli = argparse.ArgumentParser(description="MiniBook Lexer, SLR(1) Parser, and Semantic Analyzer.")
-    cli.add_argument("--phase", choices=["lex", "parse", "sema"], default="sema")
-    cli.add_argument("source", type=Path)
-    args = cli.parse_args()
-    path: Path = args.source
-
-    try:
-        raw = sys.stdin.buffer.read() if str(path) == "-" else path.read_bytes()
-        source = raw.decode("utf-8")
-
-        if args.phase == "lex":
-            for tok in lex(source, str(path)):
-                print(json.dumps(tok._asdict(), ensure_ascii=False))
-            return 0
-        if args.phase == "parse":
-            print(json.dumps(parse(source, str(path)), indent=2, ensure_ascii=False))
-            return 0
-
-        ast, symtab = analyze(source, str(path))
-    except UnicodeDecodeError as error:
-        prefix = error.object[:error.start].decode("utf-8-sig")
-        lines = NEWLINE.split(prefix)
-        print(LexError(path, len(lines), len(lines[-1]) + 1, "LEX006", "invalid UTF-8"), file=sys.stderr)
-        return 2
-    except OSError as error:
-        print(f"{path}:1:1: error[IO001]: {error.strerror}", file=sys.stderr)
-        return 2
-    except (LexError, ParseError, SemanticError) as error:
-        print(error, file=sys.stderr)
-        return 2
-
-    output = {
-        "ast": asdict(ast),
-        "symbol_table": {
-            name: {"kind": sym.kind, "line": sym.node.line, "column": sym.node.column}
-            for name, sym in symtab.symbols.items()
-        }
-    }
-    print(json.dumps(output, indent=2, ensure_ascii=False))
-    return 0
-
-if __name__ == "__main__":
-    sys.exit(main())
