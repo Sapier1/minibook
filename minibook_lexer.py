@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import argparse
-import json
 import re
-import sys
-from pathlib import Path
 from typing import NamedTuple
 
 KEYWORDS = {"catalog", "category", "under", "book", "title", "author", "published"}
@@ -85,33 +81,3 @@ def lex(source: str, filename: str = "<input>") -> list[Token]:  # Convert sourc
         raise LexError(filename, 1, 1, "LEX005", "empty input")
     
     return tokens
-
-"Read a file, print tokens, and return an exit code."
-def main():
-    cli = argparse.ArgumentParser(description="Print one MiniBook token per line.")  # Create the command-line parser.
-    cli.add_argument("--phase", choices=["lex"], default="lex")  # Accept only the lex phase.
-    cli.add_argument("source", type=Path)  # Require a source file path.
-    path = cli.parse_args().source  # Parse arguments and get the path.
-    
-    try:  # Handle file, encoding, and lexer errors.
-        source = path.read_bytes().decode("utf-8")  # Decode UTF-8 while preserving line endings.
-        tokens = lex(source, str(path))  # Tokenize the source.
-    except UnicodeDecodeError as error:  # Handle invalid UTF-8.
-        prefix = error.object[:error.start].decode("utf-8-sig")  # Decode the valid prefix and strip its BOM.
-        lines = NEWLINE.split(prefix)  # Split the prefix to locate the error.
-        print(LexError(path, len(lines), len(lines[-1]) + 1, "LEX006", "invalid UTF-8"), file=sys.stderr)  # Report the encoding error.
-        return 2  # Return failure.
-    except OSError as error:  # Handle file access errors.
-        print(f"{path}:1:1: error[IO001]: {error.strerror}", file=sys.stderr)
-        return 2
-    except LexError as error:
-        print(error, file=sys.stderr)
-        return 2
-    
-    for token in tokens:  # Visit tokens in source order.
-        print(json.dumps(token._asdict(), ensure_ascii=False))  # Print one JSON object per line; preserve Unicode.
-    
-    return 0
-
-if __name__ == "__main__":
-    sys.exit(main())

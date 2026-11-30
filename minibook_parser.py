@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import argparse
-import json
-import sys
-from pathlib import Path
-from minibook_lexer import LexError, NEWLINE, Token, lex
+from minibook_lexer import Token, lex
 
 class ParseError(ValueError):
     """Syntax error raised when the input tokens do not match the grammar."""
@@ -194,39 +190,3 @@ def parse_tokens(tokens: list[Token], filename: str = "<input>") -> dict:
 def parse(source: str, filename: str = "<input>") -> dict:
     """Lex and parse MiniBook source text into a Parse Tree."""
     return parse_tokens(lex(source, filename), filename)
-
-# 4. CLI Entrypoint
-
-def main() -> int:
-    """Read input file, run the requested phase, and print JSON output."""
-    cli = argparse.ArgumentParser(description="MiniBook Lexer and SLR(1) Parser.")
-    cli.add_argument("--phase", choices=["lex", "parse"], default="parse")
-    cli.add_argument("source", type=Path)
-    args = cli.parse_args()
-    path: Path = args.source
-
-    try:
-        raw = sys.stdin.buffer.read() if str(path) == "-" else path.read_bytes()
-        source = raw.decode("utf-8")
-        if args.phase == "lex":
-            for tok in lex(source, str(path)):
-                print(json.dumps(tok._asdict(), ensure_ascii=False))
-            return 0
-        parse_tree = parse(source, str(path))
-    except UnicodeDecodeError as error:
-        prefix = error.object[:error.start].decode("utf-8-sig")
-        lines = NEWLINE.split(prefix)
-        print(LexError(path, len(lines), len(lines[-1]) + 1, "LEX006", "invalid UTF-8"), file=sys.stderr)
-        return 2
-    except OSError as error:
-        print(f"{path}:1:1: error[IO001]: {error.strerror}", file=sys.stderr)
-        return 2
-    except (LexError, ParseError) as error:
-        print(error, file=sys.stderr)
-        return 2
-
-    print(json.dumps(parse_tree, indent=2, ensure_ascii=False))
-    return 0
-
-if __name__ == "__main__":
-    sys.exit(main())

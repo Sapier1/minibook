@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 "$(dirname "$0")/minibook_parser.py" "$@"
+exec python3 "$(dirname "$0")/main.py" "$@"
