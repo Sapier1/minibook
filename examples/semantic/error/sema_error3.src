@@ -1,0 +1,6 @@
+catalog {
+  book B01 {
+    title: "Invalid Date Test";
+    published: 2025-02-29;
+  }
+}
