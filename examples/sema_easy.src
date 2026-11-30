@@ -1,0 +1,8 @@
+catalog {
+  category CS;
+  book B01 {
+    title: "Compilers";
+    published: 2024-02-29;
+    category: CS;
+  }
+}
