@@ -1,0 +1,16 @@
+catalog GistLib {
+  category Science;
+  category CS under Science;
+  category AI under CS;
+  book B01 under AI {
+    title: "Pattern Recognition";
+    author: "Christopher Bishop";
+    published: 2006-08-17;
+  }
+  book B02 {
+    title: "Operating Systems";
+    author: "Remzi Arpaci-Dusseau";
+    author: "Andrea Arpaci-Dusseau";
+    category: CS;
+  }
+}
