@@ -1,0 +1,10 @@
+catalog Library2026 {
+  category CS;
+  category AI under CS;
+  book B01 under AI {
+    title: "Deep Learning";
+    author: "Ian Goodfellow";
+    author: "Yoshua Bengio";
+    published: 2016-11-18;
+  }
+}
