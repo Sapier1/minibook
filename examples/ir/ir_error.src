@@ -1,0 +1,3 @@
+catalog Library {
+  book Guide under Maps { title: "Guide"; }
+}

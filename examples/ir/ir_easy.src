@@ -1,0 +1,8 @@
+catalog {
+  book Atlas {
+    title: "별 지도";
+    author: "Kim";
+    author: "Lee";
+    published: 2024-02-29;
+  }
+}

@@ -6,6 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from minibook_ir import build_ast
 from minibook_lexer import LexError, NEWLINE, lex
 from minibook_parser import ParseError, parse_tokens
 from minibook_semantic import SemanticError, analyze_parse_tree
@@ -37,14 +38,13 @@ def main() -> int:
 
         _, symtab = analyze_parse_tree(parse_tree, filename)
         if args.phase == "ir":
-            print("IR phase is not implemented yet.", file=sys.stderr)
-            return 1
-
-        output = {
-            "symbol_table": {
-                name: asdict(symbol) for name, symbol in symtab.symbols.items()
+            output = build_ast(parse_tree, symtab)
+        else:
+            output = {
+                "symbol_table": {
+                    name: asdict(symbol) for name, symbol in symtab.symbols.items()
+                }
             }
-        }
         print(json.dumps(output, indent=2, ensure_ascii=False))
 
     except UnicodeDecodeError as error:
