@@ -35,16 +35,14 @@ def main() -> int:
             print(json.dumps(parse_tree, indent=2, ensure_ascii=False))
             return 0
 
-        ast, symtab = analyze_parse_tree(parse_tree, filename)
+        _, symtab = analyze_parse_tree(parse_tree, filename)
         if args.phase == "ir":
             print("IR phase is not implemented yet.", file=sys.stderr)
             return 1
 
         output = {
-            "ast": asdict(ast),
             "symbol_table": {
-                name: {"kind": sym.kind, "line": sym.node.line, "column": sym.node.column}
-                for name, sym in symtab.symbols.items()
+                name: asdict(symbol) for name, symbol in symtab.symbols.items()
             }
         }
         print(json.dumps(output, indent=2, ensure_ascii=False))
