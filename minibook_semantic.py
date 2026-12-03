@@ -6,18 +6,18 @@ from datetime import date
 from minibook_errors import MiniBookError
 from minibook_parser import parse
 
+
 class SemanticError(MiniBookError):
-    pass
+    """Semantic error raised when context-sensitive rules are violated."""
 
 # 1. Symbol Table
 
 @dataclass(frozen=True)
 class Symbol:
-    kind: str  # "catalog" | "category" | "book"
+    kind: str  # "category" | "book"
     line: int
     column: int
     parent: str | None = None
-
 
 class SymbolTable:
     """Symbol table storing declared identifiers and supporting define/lookup."""
@@ -25,98 +25,81 @@ class SymbolTable:
     def __init__(self) -> None:
         self.symbols: dict[str, Symbol] = {}
 
-    def define(self, name: str, kind: str, line: int, column: int, parent: str | None = None) -> None:
-        self.symbols[name] = Symbol(kind, line, column, parent)
-
     def lookup(self, name: str) -> Symbol | None:
         return self.symbols.get(name)
 
-# 2. Syntax-Directed Translation (SDT): Parse Tree -> Symbol Table & Checks
+    def define(
+        self,
+        name: str,
+        kind: str,
+        line: int,
+        column: int,
+        parent: str | None = None,
+        filename: str = "<input>",
+    ) -> None:
+        prev = self.lookup(name)
+        if prev is not None:
+            raise SemanticError(
+                filename, line, column, "SEM001",
+                f"redeclaration of {kind} {name!r} "
+                f"(previously declared as {prev.kind} at {prev.line}:{prev.column})",
+            )
+        self.symbols[name] = Symbol(kind, line, column, parent)
 
-def _flatten(node: dict) -> list[dict]:
-    """Flatten left-recursive DeclList or PropList parse tree nodes into a list."""
-    children = node["children"]
-    if len(children) == 2:
-        return [*_flatten(children[0]), children[1]]
-    return [children[0]]
+# 2. Syntax-Directed Translation (SDT): LL(1) Parse Tree -> Symbol Table
 
+def _iter_list(node: dict):
+    """Yield items from right-recursive LL(1) list nodes (Books or Props)."""
+    while node["children"][0]["symbol"] != "ε":
+        item, node = node["children"]
+        yield item
 
-def _eval_category(node: dict, symtab: SymbolTable) -> None:
-    """Register a CategoryDecl in the symbol table."""
-    children = node["children"]
-    kw_tok, id_tok = children[0], children[1]
-    parent = children[3]["text"] if len(children) == 5 else None
-    symtab.define(id_tok["text"], "category", kw_tok["line"], kw_tok["column"], parent=parent)
+def _eval_book(book_decl: dict, category_name: str, symtab: SymbolTable, filename: str) -> None:
+    """Validate book properties (SEM002~SEM004) and register the book in SymbolTable."""
+    book_kw, id_tok, _, props_node, _ = book_decl["children"]
+    book_id = id_tok["text"]
+    title: str | None = None
+    published: str | None = None
 
+    for prop in _iter_list(props_node):
+        kw_tok, _, val_tok, _ = prop["children"]
+        prop_kind = kw_tok["symbol"]
 
-def _eval_book(node: dict, symtab: SymbolTable, filename: str) -> None:
-    """Validate book properties (SEM003, SEM004) and register the book in SymbolTable."""
-    children = node["children"]
-    kw_tok, id_tok = children[0], children[1]
-    category = children[3]["text"] if children[2]["symbol"] == "under" else None
-    has_title = False
-
-    prop_list = next((c for c in children if c["symbol"] == "PropList"), None)
-    for prop in _flatten(prop_list) if prop_list else []:
-        prop_kw, _, val_tok, _ = prop["children"]
-        kind = prop_kw["symbol"]
-        if kind == "title":
-            has_title = True
-        elif kind == "published":
+        if prop_kind == "title":
+            if title is not None:
+                raise SemanticError(filename, kw_tok["line"], kw_tok["column"], "SEM003",
+                                    f"duplicate 'title' property in book {book_id!r}")
+            title = val_tok["text"][1:-1]
+        elif prop_kind == "published":
+            if published is not None:
+                raise SemanticError(filename, kw_tok["line"], kw_tok["column"], "SEM003",
+                                    f"duplicate 'published' property in book {book_id!r}")
             try:
                 date.fromisoformat(val_tok["text"])
             except ValueError:
                 raise SemanticError(filename, val_tok["line"], val_tok["column"], "SEM004",
-                                    f"invalid calendar date {val_tok['text']!r} in book {id_tok['text']!r}")
-        elif kind in ("category", "under"):
-            category = val_tok["text"]
+                                    f"invalid calendar date {val_tok['text']!r} in book {book_id!r}")
+            published = val_tok["text"]
 
-    if not has_title:
-        raise SemanticError(filename, kw_tok["line"], kw_tok["column"], "SEM003",
-                            f"book {id_tok['text']!r} is missing required 'title' property")
+    if title is None:
+        raise SemanticError(filename, book_kw["line"], book_kw["column"], "SEM002",
+                            f"book {book_id!r} is missing required 'title' property")
 
-    symtab.define(id_tok["text"], "book", kw_tok["line"], kw_tok["column"], parent=category)
-
+    symtab.define(book_id, "book", id_tok["line"], id_tok["column"], parent=category_name, filename=filename)
 
 def analyze_parse_tree(parse_tree: dict, filename: str = "<input>") -> tuple[dict, SymbolTable]:
-    """Populate SymbolTable via SDT and verify references and hierarchy cycles."""
+    """Populate SymbolTable via SDT and check declaration/property rules."""
     symtab = SymbolTable()
-    children = parse_tree["children"]
-    kw_tok = children[0]
-    name_tok = children[1] if children[1]["symbol"] == "ID" else None
+    cat_decl = parse_tree["children"][0]  # Program -> CategoryDecl
+    _, cat_id_tok, _, books_node, _ = cat_decl["children"]
+    category_name = cat_id_tok["text"]
 
-    if name_tok is not None:
-        symtab.define(name_tok["text"], "catalog", kw_tok["line"], kw_tok["column"])
+    symtab.define(category_name, "category", cat_id_tok["line"], cat_id_tok["column"], parent=None, filename=filename)
 
-    decl_list = next((c for c in children if c["symbol"] == "DeclList"), None)
-    for decl in _flatten(decl_list) if decl_list else []:
-        target = decl["children"][0]
-        if target["symbol"] == "CategoryDecl":
-            _eval_category(target, symtab)
-        else:
-            _eval_book(target, symtab, filename)
-
-    # SEM001: Verify referenced parent categories exist in the symbol table
-    for sym in symtab.symbols.values():
-        if sym.parent is not None and symtab.lookup(sym.parent) is None:
-            raise SemanticError(filename, sym.line, sym.column, "SEM001", f"undeclared category {sym.parent!r}")
-
-    # SEM002: Detect cycles in category inheritance chains
-    for name, sym in symtab.symbols.items():
-        if sym.kind != "category":
-            continue
-        visited = {name}
-        curr = sym.parent
-        while curr is not None:
-            if curr in visited:
-                raise SemanticError(filename, sym.line, sym.column, "SEM002",
-                                    f"cyclic category hierarchy involving {name!r}")
-            visited.add(curr)
-            parent_sym = symtab.lookup(curr)
-            curr = parent_sym.parent if parent_sym and parent_sym.kind == "category" else None
+    for book_decl in _iter_list(books_node):
+        _eval_book(book_decl, category_name, symtab, filename)
 
     return parse_tree, symtab
-
 
 def analyze(source: str, filename: str = "<input>") -> tuple[dict, SymbolTable]:
     """Lex, parse, and semantically analyze MiniBook source text."""
