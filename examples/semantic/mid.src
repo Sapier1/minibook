@@ -1,0 +1,12 @@
+category CS {
+  book B1 {
+    title: "인공지능 입문";
+    author: "김민서";
+    author: "박지훈";
+    published: 2024-02-29;
+  }
+  book B2 {
+    title: "컴파일러 설계";
+    author: "이민서";
+  }
+}
