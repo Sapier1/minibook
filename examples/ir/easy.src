@@ -1,0 +1,5 @@
+category CS {
+  book B1 {
+    title: "Hello AI";
+  }
+}

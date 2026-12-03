@@ -1,192 +1,163 @@
-from __future__ import annotations
+""" LL(1) parser
+Program      → CategoryDecl
+CategoryDecl → category ID { Books }
+Books        → BookDecl Books | ε
+BookDecl     → book ID { Props }
+Props        → Prop Props | ε
+Prop         → title : STRING ; | author : STRING ; | published : DATE ;
+"""
 
+from minibook_errors import MiniBookError
 from minibook_lexer import Token, lex
 
-class ParseError(ValueError):
-    """Syntax error raised when the input tokens do not match the grammar."""
+class ParseError(MiniBookError):
+    pass
 
-    def __init__(self, filename: str, line: int, column: int, code: str, message: str):
-        super().__init__(f"{filename}:{line}:{column}: error[{code}]: {message}")
+START = "Program"
+EOF = "$"
+EPSILON = "ε"
 
-# 1. Augmented Context-Free Grammar: (LHS, RHS_tuple)
+GRAMMAR = {
+    "Program": [("CategoryDecl",)],
+    "CategoryDecl": [("category", "ID", "{", "Books", "}")],
+    "Books": [("BookDecl", "Books"), ()],
+    "BookDecl": [("book", "ID", "{", "Props", "}")],
+    "Props": [("Prop", "Props"), ()],
+    "Prop": [
+        ("title", ":", "STRING", ";"),
+        ("author", ":", "STRING", ";"),
+        ("published", ":", "DATE", ";"),
+    ],
+}
 
-GRAMMAR: list[tuple[str, tuple[str, ...]]] = [
-    ("S'", ("Program",)),                                              # R0: Augmented start
-    ("Program", ("catalog", "{", "DeclList", "}")),                    # R1
-    ("Program", ("catalog", "{", "}")),                                # R2
-    ("Program", ("catalog", "ID", "{", "DeclList", "}")),              # R3
-    ("Program", ("catalog", "ID", "{", "}")),                          # R4
-    ("DeclList", ("DeclList", "Decl")),                                # R5: Left-recursive
-    ("DeclList", ("Decl",)),                                           # R6
-    ("Decl", ("CategoryDecl",)),                                       # R7
-    ("Decl", ("BookDecl",)),                                           # R8
-    ("CategoryDecl", ("category", "ID", ";")),                         # R9
-    ("CategoryDecl", ("category", "ID", "under", "ID", ";")),           # R10
-    ("BookDecl", ("book", "ID", "{", "PropList", "}")),                # R11
-    ("BookDecl", ("book", "ID", "{", "}")),                            # R12
-    ("BookDecl", ("book", "ID", "under", "ID", "{", "PropList", "}")), # R13
-    ("BookDecl", ("book", "ID", "under", "ID", "{", "}")),             # R14
-    ("PropList", ("PropList", "Prop")),                                # R15: Left-recursive
-    ("PropList", ("Prop",)),                                           # R16
-    ("Prop", ("title", ":", "STRING", ";")),                           # R17
-    ("Prop", ("author", ":", "STRING", ";")),                          # R18
-    ("Prop", ("published", ":", "DATE", ";")),                         # R19
-    ("Prop", ("category", ":", "ID", ";")),                            # R20
-    ("Prop", ("under", ":", "ID", ";")),                               # R21
-]
+def first_of(sequence, first):
+    result = set()
+    
+    for symbol in sequence:
+        starts = first.get(symbol, {symbol})
+        result.update(starts - {EPSILON})
+        
+        if EPSILON not in starts:
+            return result
+        
+    result.add(EPSILON)
+    
+    return result
 
-NONTERMINALS: set[str] = {lhs for lhs, _ in GRAMMAR}
-
-# 2. LR(0) Item Set & SLR(1) Parsing Table Construction
-
-def closure(items: set[tuple[int, int]]) -> frozenset[tuple[int, int]]:
-    """Expand LR(0) items by adding A -> .gamma whenever B -> alpha .A beta is present."""
-    result = set(items)
-    added = True
-    while added:
-        added = False
-        for prod_idx, dot in list(result):
-            _, rhs = GRAMMAR[prod_idx]
-            if dot < len(rhs) and rhs[dot] in NONTERMINALS:
-                target = rhs[dot]
-                for idx, (lhs, _) in enumerate(GRAMMAR):
-                    if lhs == target and (idx, 0) not in result:
-                        result.add((idx, 0))
-                        added = True
-    return frozenset(result)
-
-
-def goto(state: frozenset[tuple[int, int]], symbol: str) -> frozenset[tuple[int, int]]:
-    """Advance the dot over `symbol` for matching items and return their closure."""
-    moved: set[tuple[int, int]] = set()
-    for prod_idx, dot in state:
-        _, rhs = GRAMMAR[prod_idx]
-        if dot < len(rhs) and rhs[dot] == symbol:
-            moved.add((prod_idx, dot + 1))
-    return closure(moved)
-
-def compute_first() -> dict[str, set[str]]:
-    """Compute FIRST(X) sets for all nonterminals (grammar has no epsilon rules)."""
-    first: dict[str, set[str]] = {nt: set() for nt in NONTERMINALS}
+def compute_first(grammar):
+    first = {symbol: set() for symbol in grammar}
     changed = True
+    
     while changed:
         changed = False
-        for lhs, rhs in GRAMMAR:
-            sym = rhs[0]
-            terms = first[sym] if sym in NONTERMINALS else {sym}
-            for t in terms:
-                if t not in first[lhs]:
-                    first[lhs].add(t)
+        for lhs, alternatives in grammar.items():
+            for rhs in alternatives:
+                new = first_of(rhs, first) - first[lhs]
+                
+                if new:
+                    first[lhs].update(new)
                     changed = True
+                    
     return first
 
-def compute_follow(first: dict[str, set[str]]) -> dict[str, set[str]]:
-    """Compute FOLLOW(A) sets for all nonterminals to place SLR(1) reduce actions."""
-    follow: dict[str, set[str]] = {nt: set() for nt in NONTERMINALS}
-    follow["S'"].add("$")
+def compute_follow(grammar, first, start):
+    follow = {symbol: set() for symbol in grammar}
+    follow[start].add(EOF)
     changed = True
+    
     while changed:
         changed = False
-        for lhs, rhs in GRAMMAR:
-            for i, sym in enumerate(rhs):
-                if sym not in NONTERMINALS:
-                    continue
-                if i + 1 < len(rhs):
-                    nxt = rhs[i + 1]
-                    terms = first[nxt] if nxt in NONTERMINALS else {nxt}
-                else:
-                    terms = follow[lhs]
-                for t in terms:
-                    if t not in follow[sym]:
-                        follow[sym].add(t)
+        
+        for lhs, alternatives in grammar.items():
+            for rhs in alternatives:
+                for i, symbol in enumerate(rhs):
+                    if symbol not in grammar:
+                        continue
+                    
+                    suffix_first = first_of(rhs[i + 1:], first)
+                    candidates = suffix_first - {EPSILON}
+                    
+                    if EPSILON in suffix_first:
+                        candidates.update(follow[lhs])
+                        
+                    new = candidates - follow[symbol]
+                    
+                    if new:
+                        follow[symbol].update(new)
                         changed = True
     return follow
 
-def build_slr_table() -> tuple[dict[tuple[int, str], tuple[str, int]], dict[tuple[int, str], int]]:
-    """Build the LR(0) DFA states and fill the SLR(1) ACTION and GOTO tables."""
-    start = closure({(0, 0)})
-    states: list[frozenset[tuple[int, int]]] = [start]
-    state_ids: dict[frozenset[tuple[int, int]], int] = {start: 0}
-    action: dict[tuple[int, str], tuple[str, int]] = {}
-    goto_table: dict[tuple[int, str], int] = {}
 
-    idx = 0
-    while idx < len(states):
-        curr = states[idx]
-        next_symbols: set[str] = set()
-        for prod_idx, dot in curr:
-            _, rhs = GRAMMAR[prod_idx]
-            if dot < len(rhs):
-                next_symbols.add(rhs[dot])
+def build_table(grammar, first, follow):
+    table = {symbol: {} for symbol in grammar}
+    for lhs, alternatives in grammar.items():
+        for rhs in alternatives:
+            starts = first_of(rhs, first)
+            lookaheads = starts - {EPSILON}
+            
+            if EPSILON in starts:
+                lookaheads.update(follow[lhs])
+                
+            for kind in lookaheads:
+                if kind in table[lhs] and table[lhs][kind] != rhs:
+                    raise ValueError(f"LL(1) conflict in M[{lhs}, {kind}]")
+                
+                table[lhs][kind] = rhs
+                
+    return table
 
-        for sym in sorted(next_symbols):
-            nxt_state = goto(curr, sym)
-            if nxt_state not in state_ids:
-                state_ids[nxt_state] = len(states)
-                states.append(nxt_state)
-            dst = state_ids[nxt_state]
-            if sym in NONTERMINALS:
-                goto_table[(idx, sym)] = dst
-            else:
-                action[(idx, sym)] = ("shift", dst)
-        idx += 1
+FIRST = compute_first(GRAMMAR)
+FOLLOW = compute_follow(GRAMMAR, FIRST, START)
+PARSE_TABLE = build_table(GRAMMAR, FIRST, FOLLOW)
 
-    follow = compute_follow(compute_first())
-    for s_id, state in enumerate(states):
-        for prod_idx, dot in state:
-            lhs, rhs = GRAMMAR[prod_idx]
-            if dot == len(rhs):
-                if prod_idx == 0:
-                    action[(s_id, "$")] = ("accept", 0)
-                else:
-                    for term in follow[lhs]:
-                        action[(s_id, term)] = ("reduce", prod_idx)
-
-    return action, goto_table
-
-ACTION_TABLE, GOTO_TABLE = build_slr_table()
-
-# 3. Shift-Reduce LR Parser
+def _unexpected(token, expected, filename):
+    wanted = " or ".join("end of input" if k == EOF else repr(k) for k in sorted(expected))
+    
+    if token.kind == EOF:
+        return ParseError(filename, token.line, token.column, "PAR002", f"expected {wanted}, got end of input")
+    
+    return ParseError(filename, token.line, token.column, "PAR001", f"expected {wanted}, got {token.kind!r} ({token.text!r})")
 
 def parse_tokens(tokens: list[Token], filename: str = "<input>") -> dict:
-    """Run the SLR(1) shift-reduce algorithm and return the Parse Tree as a dict."""
-    last = tokens[-1]
-    stream = [*tokens, Token("$", "$", last.line, last.column + len(last.text))]
+    if tokens:
+        last = tokens[-1]
+        eof = Token(EOF, "", last.line, last.column + len(last.text))
+    else:
+        eof = Token(EOF, "", 1, 1)
+        
+    stream = iter(tokens)
+    lookahead = next(stream, eof)
 
-    state_stack: list[int] = [0]
-    tree_stack: list[dict] = []
-    pos = 0
+    root = {"symbol": START}
+    stack = [{"symbol": EOF}, root]
+    
+    while stack[-1]["symbol"] != EOF:
+        node = stack.pop()
+        symbol = node["symbol"]
 
-    while True:
-        state = state_stack[-1]
-        tok = stream[pos]
-        move = ACTION_TABLE.get((state, tok.kind))
+        if symbol not in GRAMMAR:
+            if symbol != lookahead.kind:
+                raise _unexpected(lookahead, [symbol], filename)
+            
+            node.update(text=lookahead.text, line=lookahead.line, column=lookahead.column)
+            lookahead = next(stream, eof)
+            continue
 
-        if move is None:
-            expected = ", ".join(repr(sym) for (st, sym) in sorted(ACTION_TABLE) if st == state)
-            if tok.kind == "$":
-                raise ParseError(filename, tok.line, tok.column, "PAR002",
-                                 f"expected {expected}, got end of input")
-            raise ParseError(filename, tok.line, tok.column, "PAR001",
-                             f"expected {expected}, got {tok.kind!r} ({tok.text!r})")
+        row = PARSE_TABLE[symbol]
+        rhs = row.get(lookahead.kind)
+        
+        if rhs is None:
+            raise _unexpected(lookahead, row, filename)
+        
+        children = [{"symbol": child} for child in rhs]
+        node["rule"] = f"{symbol} -> {' '.join(rhs) or EPSILON}"
+        node["children"] = children or [{"symbol": EPSILON}]
+        # If you push from the right, the leftmost child is processed first. ε does not push.
+        stack.extend(reversed(children))
 
-        kind, value = move
-        if kind == "shift":
-            state_stack.append(value)
-            tree_stack.append({"symbol": tok.kind, "text": tok.text, "line": tok.line, "column": tok.column})
-            pos += 1
-        elif kind == "reduce":
-            lhs, rhs = GRAMMAR[value]
-            n = len(rhs)
-            del state_stack[-n:]
-            children = tree_stack[-n:]
-            del tree_stack[-n:]
-
-            state_stack.append(GOTO_TABLE[(state_stack[-1], lhs)])
-            tree_stack.append({"symbol": lhs, "rule": f"{lhs} -> {' '.join(rhs)}", "children": children})
-        elif kind == "accept":
-            return tree_stack[-1]
+    if lookahead is not eof:
+        raise _unexpected(lookahead, [EOF], filename)
+    return root
 
 def parse(source: str, filename: str = "<input>") -> dict:
-    """Lex and parse MiniBook source text into a Parse Tree."""
     return parse_tokens(lex(source, filename), filename)

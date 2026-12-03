@@ -3,13 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from minibook_errors import MiniBookError
 from minibook_parser import parse
 
-class SemanticError(ValueError):
-    """Semantic error raised when context-sensitive rules are violated."""
-
-    def __init__(self, filename: str, line: int, column: int, code: str, message: str):
-        super().__init__(f"{filename}:{line}:{column}: error[{code}]: {message}")
+class SemanticError(MiniBookError):
+    pass
 
 # 1. Symbol Table
 

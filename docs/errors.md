@@ -1,37 +1,43 @@
-# MiniBook Lexical Errors
+# MiniBook errors
 
-Rows and columns are 1-based. Columns count Unicode code points, with each tab counting as one column. On error, the program writes the first diagnostic to standard error on a single line and exits with code 2.
+`./run.sh --phase lex myfile.src` checks the input and scans tokens. `./run.sh --phase parse myfile.src` runs the same checks before parsing. Both commands print the first diagnostic to standard error on one line and exit with status `2`. Lines and columns start at 1. A column counts one Unicode character, including a tab.
 
-| Code | Trigger | Reported Position |
+```text
+filename:line:column: error[CODE]: message
+```
+
+## Input and output
+
+| Code | Trigger | Reported position |
 | --- | --- | --- |
-| LEX001 | An unsupported character outside a string, or a U+0000–U+001F control character inside a string other than CR or LF | The offending character |
-| LEX002 | A string is not closed before the end of the line or file | The opening quote |
-| LEX003 | Any backslash (`\`) occurs inside a string; escape sequences are not supported | The backslash |
-| LEX004 | A value starting with a digit does not match the YYYY-MM-DD format | The first digit |
-| LEX005 | The input is empty or contains only spaces, tabs, or line breaks after removing a leading BOM | Row 1, column 1 |
-| LEX006 | The input cannot be decoded as UTF-8 | The position immediately after the valid decoded prefix |
-| IO001 | The input file cannot be opened or read | Row 1, column 1 |
+| IO001 | The source file or standard input cannot be opened or read | Input name, row 1, column 1 |
 
-Strings must stay on one line and be enclosed in double quotes. A double quote closes the string and cannot appear as part of its content. Backslashes are forbidden: sequences such as `\"`, `\\`, and `\n` all cause LEX003 at the first backslash. A backslash at the end of an unclosed string also causes LEX003 immediately.
+## Lexical errors
 
-Dates are checked for format only, so `2025-02-29` is still recognized as a DATE token. Identifiers start with an ASCII letter or underscore, followed by zero or more ASCII letters, digits, or underscores.
+Each example is the entire input to `--phase lex`.
 
-# MiniBook Syntax Errors
+| Code | Trigger | Reported position | Example input → position |
+| --- | --- | --- | --- |
+| `LEX001` | An unrecognized character outside a string, or a control character such as a tab inside a string. | The offending character. | `@` → `1:1` |
+| `LEX002` | A string reaches a line ending or the end of the file before its closing double quote. | The opening double quote. | `"book` → `1:1` |
+| `LEX003` | A string contains a backslash. | The backslash. | `"A\B"` → `1:3` |
+| `LEX004` | A token starts with a digit and its spelling fails the `YYYY-MM-DD` date format. | The first digit of the token. | `2024-2-29` → `1:1` |
+| `LEX005` | The input contains no tokens after the lexer skips an optional initial BOM, spaces, tabs and line endings. | `1:1` | Empty file → `1:1` |
+| `LEX006` | The input contains an invalid UTF-8 byte sequence. The command detects this while reading the source. | The start of the first invalid sequence, counting the decoded characters before it. | A file containing the single byte `FF` (hex) → `1:1` |
 
-| Code | Trigger | Reported Position |
-| --- | --- | --- |
-| PAR001 | An unexpected token appears where a valid lookahead token in the current SLR(1) parser state is required, or extra tokens remain after the root `catalog` block | The unexpected token |
-| PAR002 | The input ends before a complete `catalog` block can be reduced (such as a missing closing `}` or `;`) | Immediately after the last token in the input |
+## Syntax errors
 
-A MiniBook source file must consist of a single top-level `catalog` block (`catalog { ... }` or `catalog <ID> { ... }`) containing zero or more `category` and `book` declarations. Each `category` declaration is a single semicolon-terminated statement (`category <ID>;` or `category <ID> under <ID>;`) without a nested block. A `book` declaration (`book <ID> { ... }` or `book <ID> under <ID> { ... }`) contains zero or more `title`, `author`, `published`, `category`, or `under` properties terminated by `;`. Property multiplicity, required properties, and duplicate identifier declarations are checked during semantic analysis rather than parsing.
+Each example is the entire input to `--phase parse`.
 
-## MiniBook Semantic Errors
+| Code | Trigger | Reported position | Example input → position |
+| --- | --- | --- | --- |
+| `PAR001` | The next token differs from the expected terminal, has no entry in the LL(1) table for the current nonterminal, or follows a complete program. | The start of the unexpected token. | `category {}` → `1:10` |
+| `PAR002` | The parser runs out of tokens while a production still needs input. | Immediately after the last token. The lexer skips trailing whitespace, so trailing blank lines do not move this position. | `category CS {` → `1:14` |
 
-| Code | Trigger | Reported Position |
-| --- | --- | --- |
-| SEM001 | A `category` `under` clause or a `book` parent specification (`under` / `category:`) references an undeclared identifier | The `category` or `book` keyword token |
-| SEM002 | Category `under` relationships form a cycle (e.g., `category A under B; category B under A;`) | The `category` keyword token |
-| SEM003 | A `book` declaration omits the required `title` property | The `book` keyword token |
-| SEM004 | A `published` property contains a `YYYY-MM-DD` literal that is not a valid calendar date (e.g., `2025-02-29`) | The date literal token |
+For a file named `bad.src` containing `category {}`, the parser prints
 
-Every parent reference in a `category` (`under <ID>`) or `book` (`under <ID>`, `category: <ID>;`, or `under: <ID>;`) must resolve to a declared identifier in the symbol table, and category parent chains must be acyclic. Within a `book` block, `title` is required, `author` may appear zero or more times, and any `published` value must be a valid calendar date.
+```text
+bad.src:1:10: error[PAR001]: expected 'ID', got '{' ('{')
+```
+
+## Semantic errors

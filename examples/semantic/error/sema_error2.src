@@ -1,4 +1,0 @@
-catalog {
-  category A under B;
-  category B under A;
-}

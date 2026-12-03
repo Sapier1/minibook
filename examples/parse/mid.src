@@ -1,0 +1,12 @@
+category CS {
+  book B1 {
+    title: "What is AI?";
+    author: "Kim Min Seo";
+    published: 2024-02-29;
+  }
+  book B2 {
+    title: "인공지능은 무엇인가?";
+    author: "김민서";
+    published: 2024-02-29;
+  }
+}

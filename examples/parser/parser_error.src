@@ -1,6 +1,0 @@
-catalog {
-  category CS
-  book B01 {
-    title: "Compilers";
-  }
-}

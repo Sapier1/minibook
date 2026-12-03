@@ -1,5 +1,0 @@
-catalog {
-  book Guide under Maps { title: "Guide"; }
-  category Maps under Science;
-  category Science;
-}
