@@ -55,3 +55,19 @@ The following examples show how the parser reports a missing terminal, an unexpe
 
 ## Semantic errors
 
+Each example is the entire input to `--phase sema`.
+
+| Code | Trigger | Reported position | Example input → position |
+| --- | --- | --- | --- |
+| `SEM001` | A `category` or `book` declaration uses an identifier already registered in the symbol table. | The duplicate `ID` token. | `category CS { book CS { title: "a"; } }` → `1:20` |
+| `SEM002` | A `book` declaration finishes without a `title` property. | The `book` keyword token. | `category CS { book B1 {} }` → `1:15` |
+| `SEM003` | A `book` declaration specifies `title` or `published` more than once. | The duplicate property keyword token. | `category CS { book B1 { title: "a"; title: "b"; } }` → `1:37` |
+| `SEM004` | A `published` property contains a `YYYY-MM-DD` date that does not exist on the Gregorian calendar. | The `DATE` literal token. | `category CS { book B1 { title: "a"; published: 2025-02-29; } }` → `1:48` |
+
+`author` may appear zero or more times in a book and is not stored in the symbol table. Within a book, property checks (`SEM003` and `SEM004`) run in source order as each property is visited, and the missing-`title` check (`SEM002`) runs after all properties in that book have been scanned.
+
+For a file named `bad.src` containing `category CS { book B1 { title: "a"; published: 2025-02-29; } }`, the semantic analyzer prints
+
+```text
+bad.src:1:48: error[SEM004]: invalid calendar date '2025-02-29' in book 'B1'
+
