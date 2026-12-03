@@ -1,0 +1,5 @@
+category CS {
+  book B1 {
+    title: "인공지능 입문";
+  }
+}
