@@ -1,0 +1,6 @@
+category CS {
+  book B1 {
+    author: "김민서";
+    published: 2024-02-29;
+  }
+}
