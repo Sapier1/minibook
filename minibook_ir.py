@@ -41,8 +41,11 @@ def _build_book(declaration: dict, book_id: str, category: dict | None) -> dict:
 
 def build_ast(parse_tree: dict, symtab: SymbolTable) -> dict:
     """Build a Catalog AST. Category references index the root's declaration list."""
-    declarations = list(_find_nodes(parse_tree, {"CategoryDecl", "BookDecl"}))
-    # Assign positions first so a reference can point to a later declaration.
+    category_decl = parse_tree["children"][0]  # Program -> CategoryDecl
+    declarations = [category_decl]
+    declarations.extend(_find_nodes(category_decl, {"BookDecl"}))
+
+    # Each CategoryRef points to its category's position in Catalog.declarations.
     category_indices = {
         node["children"][1]["text"]: index
         for index, node in enumerate(declarations)
@@ -68,10 +71,7 @@ def build_ast(parse_tree: dict, symtab: SymbolTable) -> dict:
         else:
             ast_declarations.append(_build_book(node, name, reference))
 
-    name_token = parse_tree["children"][1]
-    
     return {
         "kind": "Catalog",
-        "id": name_token["text"] if name_token["symbol"] == "ID" else None,
         "declarations": ast_declarations,
     }
