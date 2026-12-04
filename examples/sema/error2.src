@@ -1,8 +1,6 @@
 category CS {
   book B1 {
-    title: "인공지능 입문";
-  }
-  book B1 {
-    title: "자료구조";
+    author: "김민서";
+    published: 2024-02-29;
   }
 }

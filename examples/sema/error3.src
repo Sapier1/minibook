@@ -1,6 +1,8 @@
 category CS {
   book B1 {
-    author: "김민서";
+    title: "What is AI?";
+    title: "What???";
+    author: "Kim Min Seo";
     published: 2024-02-29;
   }
 }

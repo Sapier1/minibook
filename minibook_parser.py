@@ -8,10 +8,17 @@ Prop         → title : STRING ; | author : STRING ; | published : DATE ;
 """
 
 from minibook_errors import MiniBookError
-from minibook_lexer import Token, lex
+from minibook_lexer import KEYWORDS, PUNCTUATION, Token, lex
 
 class ParseError(MiniBookError):
-    pass
+    """The location and code refer to the first syntax error."""
+
+    additional_errors: tuple["ParseError", ...] = ()
+
+    def __str__(self):
+        lines = [super().__str__()]
+        lines.extend(str(error) for error in self.additional_errors)
+        return "\n".join(lines)
 
 START = "Program"
 EOF = "$"
@@ -118,6 +125,31 @@ def _unexpected(token, expected, filename):
     
     return ParseError(filename, token.line, token.column, "PAR001", f"expected {wanted}, got {token.kind!r} ({token.text!r})")
 
+
+"""Panic mode Recovery"""
+def _recover(stack, tokens, index):
+    while index < len(tokens):
+        kind = tokens[index].kind
+
+        if kind in KEYWORDS or kind in PUNCTUATION:
+            for level in range(len(stack) - 1, -1, -1):
+                symbol = stack[level]["symbol"]
+
+                # Return to the grammar position that can handle this token.
+                expected = PARSE_TABLE.get(symbol, (symbol,))
+                if kind in expected:
+                    del stack[level + 1:]
+                    return index
+
+                # It even consumes asemicolon to end a malformed phrase.
+                if kind == ";" and symbol in ("Props", "Books"):
+                    del stack[level + 1:]
+                    return index + 1
+
+        index += 1
+
+    return index
+
 def parse_tokens(tokens: list[Token], filename: str = "<input>") -> dict:
     if tokens:
         last = tokens[-1]
@@ -125,38 +157,45 @@ def parse_tokens(tokens: list[Token], filename: str = "<input>") -> dict:
     else:
         eof = Token(EOF, "", 1, 1)
         
-    stream = iter(tokens)
-    lookahead = next(stream, eof)
-
+    index = 0
+    errors = []
     root = {"symbol": START}
     stack = [{"symbol": EOF}, root]
-    
-    while stack[-1]["symbol"] != EOF:
-        node = stack.pop()
+
+    while stack:
+        lookahead = tokens[index] if index < len(tokens) else eof
+        node = stack[-1]
         symbol = node["symbol"]
 
         if symbol not in GRAMMAR:
-            if symbol != lookahead.kind:
-                raise _unexpected(lookahead, [symbol], filename)
-            
-            node.update(text=lookahead.text, line=lookahead.line, column=lookahead.column)
-            lookahead = next(stream, eof)
-            continue
+            if symbol == lookahead.kind and (symbol != EOF or lookahead is eof):
+                stack.pop()
+                node.update(text=lookahead.text, line=lookahead.line, column=lookahead.column)
+                index += 1
+                continue
+            expected = (symbol,)
+        else:
+            row = PARSE_TABLE[symbol]
+            rhs = row.get(lookahead.kind)
 
-        row = PARSE_TABLE[symbol]
-        rhs = row.get(lookahead.kind)
-        
-        if rhs is None:
-            raise _unexpected(lookahead, row, filename)
-        
-        children = [{"symbol": child} for child in rhs]
-        node["rule"] = f"{symbol} -> {' '.join(rhs) or EPSILON}"
-        node["children"] = children or [{"symbol": EPSILON}]
-        # If you push from the right, the leftmost child is processed first. ε does not push.
-        stack.extend(reversed(children))
+            if rhs is not None:
+                stack.pop()
+                children = [{"symbol": child} for child in rhs]
+                node["rule"] = f"{symbol} -> {' '.join(rhs) or EPSILON}"
+                node["children"] = children or [{"symbol": EPSILON}]
+                stack.extend(reversed(children))
+                continue
+            expected = row
 
-    if lookahead is not eof:
-        raise _unexpected(lookahead, [EOF], filename)
+        errors.append(_unexpected(lookahead, expected, filename))
+        if lookahead is eof:
+            break
+        index = _recover(stack, tokens, index)
+
+    if errors:
+        first = errors[0]
+        first.additional_errors = tuple(errors[1:])
+        raise first
     return root
 
 def parse(source: str, filename: str = "<input>") -> dict:
