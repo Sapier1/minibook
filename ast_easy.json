@@ -1,0 +1,22 @@
+{
+  "kind": "Catalog",
+  "declarations": [
+    {
+      "kind": "Category",
+      "id": "CS",
+      "parent": null
+    },
+    {
+      "kind": "Book",
+      "id": "B1",
+      "title": "Hello AI",
+      "authors": [],
+      "published": null,
+      "category": {
+        "kind": "CategoryRef",
+        "id": "CS",
+        "declaration_index": 0
+      }
+    }
+  ]
+}

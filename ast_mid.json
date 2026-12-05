@@ -1,0 +1,57 @@
+{
+  "kind": "Catalog",
+  "declarations": [
+    {
+      "kind": "Category",
+      "id": "CS",
+      "parent": null
+    },
+    {
+      "kind": "Book",
+      "id": "B1",
+      "title": "What is AI?",
+      "authors": [
+        "Kim Min Seo"
+      ],
+      "published": "2024-02-29",
+      "category": {
+        "kind": "CategoryRef",
+        "id": "CS",
+        "declaration_index": 0
+      }
+    },
+    {
+      "kind": "Book",
+      "id": "B2",
+      "title": "인공지능은 무엇인가?",
+      "authors": [
+        "김민서"
+      ],
+      "published": "2024-02-29",
+      "category": {
+        "kind": "CategoryRef",
+        "id": "CS",
+        "declaration_index": 0
+      }
+    },
+    {
+      "kind": "Category",
+      "id": "Economy",
+      "parent": null
+    },
+    {
+      "kind": "Book",
+      "id": "B3",
+      "title": "Basic of Economy",
+      "authors": [
+        "Me"
+      ],
+      "published": "2026-12-12",
+      "category": {
+        "kind": "CategoryRef",
+        "id": "Economy",
+        "declaration_index": 3
+      }
+    }
+  ]
+}
