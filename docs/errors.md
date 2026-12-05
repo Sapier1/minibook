@@ -51,7 +51,6 @@ The following examples show how the parser reports a missing terminal, an unexpe
 | `category CS { book B1 { title: "x" } }` | `PAR001` at `1:36` | `expected ';', got '}' ('}')` |
 | `category CS { book B1 { title: "x"` | `PAR002` at `1:35` | `expected ';', got end of input` |
 | `category CS { book B1 { price: "x"; } }` | `PAR001` at `1:25` | `expected 'author' or 'published' or 'title' or '}', got 'ID' ('price')` |
-| `category CS {} category AI {}` | `PAR001` at `1:16` | `expected end of input, got 'category' ('category')` |
 
 ## Semantic errors
 

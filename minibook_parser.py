@@ -1,5 +1,6 @@
 """ LL(1) parser
-Program      → CategoryDecl
+Program      → CategoryDecl Categories
+Categories   → CategoryDecl Categories | ε
 CategoryDecl → category ID { Books }
 Books        → BookDecl Books | ε
 BookDecl     → book ID { Props }
@@ -25,7 +26,8 @@ EOF = "$"
 EPSILON = "ε"
 
 GRAMMAR = {
-    "Program": [("CategoryDecl",)],
+    "Program": [("CategoryDecl", "Categories")],
+    "Categories": [("CategoryDecl", "Categories"), ()],
     "CategoryDecl": [("category", "ID", "{", "Books", "}")],
     "Books": [("BookDecl", "Books"), ()],
     "BookDecl": [("book", "ID", "{", "Props", "}")],

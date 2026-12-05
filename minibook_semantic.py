@@ -49,7 +49,7 @@ class SymbolTable:
 # 2. Syntax-Directed Translation (SDT): LL(1) Parse Tree -> Symbol Table
 
 def _iter_list(node: dict):
-    """Yield items from right-recursive LL(1) list nodes (Books or Props)."""
+    """Yield items from Program, Categories, Books, or Props."""
     while node["children"][0]["symbol"] != "ε":
         item, node = node["children"]
         yield item
@@ -87,17 +87,18 @@ def _eval_book(book_decl: dict, category_name: str, symtab: SymbolTable, filenam
 
     symtab.define(book_id, "book", id_tok["line"], id_tok["column"], parent=category_name, filename=filename)
 
-def analyze_parse_tree(parse_tree: dict, filename: str = "<input>") -> tuple[dict, SymbolTable]:
+def analyze_parse_tree(parse_tree: dict, filename: str = "<input>",) -> tuple[dict, SymbolTable]:
     """Populate SymbolTable via SDT and check declaration/property rules."""
     symtab = SymbolTable()
-    cat_decl = parse_tree["children"][0]  # Program -> CategoryDecl
-    _, cat_id_tok, _, books_node, _ = cat_decl["children"]
-    category_name = cat_id_tok["text"]
 
-    symtab.define(category_name, "category", cat_id_tok["line"], cat_id_tok["column"], parent=None, filename=filename)
+    for cat_decl in _iter_list(parse_tree):
+        _, cat_id_tok, _, books_node, _ = cat_decl["children"]
+        category_name = cat_id_tok["text"]
 
-    for book_decl in _iter_list(books_node):
-        _eval_book(book_decl, category_name, symtab, filename)
+        symtab.define(category_name, "category", cat_id_tok["line"], cat_id_tok["column"], parent=None, filename=filename,)
+
+        for book_decl in _iter_list(books_node):
+            _eval_book(book_decl, category_name, symtab, filename)
 
     return parse_tree, symtab
 

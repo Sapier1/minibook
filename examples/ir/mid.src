@@ -10,3 +10,11 @@ category CS {
     published: 2024-02-29;
   }
 }
+
+category Economy {
+  book B3 {
+    title : "Basic of Economy";
+    author : "Me";
+    published: 2026-12-12;
+  }
+}
