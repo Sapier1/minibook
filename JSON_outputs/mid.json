@@ -23,9 +23,9 @@
     {
       "kind": "Book",
       "id": "B2",
-      "title": "ÀÎ°øÁö´ÉÀº ¹«¾ùÀÎ°¡?",
+      "title": "ì¸ê³µì§€ëŠ¥ì€ ë¬´ì—‡ì¸ê°€?",
       "authors": [
-        "±è¹Î¼­"
+        "ê¹€ë¯¼ì„œ"
       ],
       "published": "2024-02-29",
       "category": {
@@ -44,7 +44,8 @@
       "id": "B3",
       "title": "Basic of Economy",
       "authors": [
-        "Me"
+        "Me",
+        "YOU"
       ],
       "published": "2026-12-12",
       "category": {

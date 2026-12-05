@@ -15,6 +15,7 @@ category Economy {
   book B3 {
     title : "Basic of Economy";
     author : "Me";
+    author : "YOU";
     published: 2026-12-12;
   }
 }

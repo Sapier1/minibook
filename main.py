@@ -92,6 +92,16 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
 
+    output_dir = (path.parent / ".." / ".." / "JSON_outputs").resolve()
+    output_dir.mkdir(parents=True, exist_ok=True) # if there is no "JSON_outputs" folder.
+
+    output_path = output_dir / path.with_suffix(".json").name
+
+    output_path.write_text(
+        json.dumps(output, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
     print(json.dumps(output, indent=2, ensure_ascii=False))
     return 0
 
